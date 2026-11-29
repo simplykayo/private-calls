@@ -106,22 +106,31 @@ function App() {
     });
   }, [attachRemote]);
 
-  const createRoom = async () => {
+  const createRoom = async (attempt = 0) => {
+    if (attempt >= 8) { setStatus('Could not reserve a room code. Please try again.'); return; }
     setStatus('Starting your camera…');
     try {
-      const stream = await startMedia();
-      const peer = new Peer(undefined, { debug: 1 });
+      const stream = localStream.current || await startMedia();
+      const code = makeCode();
+      const peer = new Peer(code, { debug: 1 });
       peerRef.current = peer;
       isHost.current = true;
       peer.on('open', id => {
-        const code = id.replace(/\D/g, '').slice(-6).padStart(6, '0');
-        roomCodeRef.current = code;
-        setRoomCode(code);
+        roomCodeRef.current = id;
+        setRoomCode(id);
         setScreen('call');
         setStatus('');
         hostIncoming(peer, stream);
       });
-      peer.on('error', error => setStatus(error.type === 'unavailable-id' ? 'Room code collision. Please create a new room.' : 'Connection issue. Check your network and try again.'));
+      peer.on('error', error => {
+        if (error.type === 'unavailable-id') {
+          peer.destroy();
+          peerRef.current = null;
+          createRoom(attempt + 1);
+        } else {
+          setStatus('Connection issue. Check your network and try again.');
+        }
+      });
     } catch (error) {
       setStatus(error.name === 'NotAllowedError' ? 'Camera and microphone permission is needed to create a room.' : 'Could not start your camera. Check that it is available.');
     }
