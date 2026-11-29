@@ -1,6 +1,6 @@
-# Chérie — Private Calls
+# Morrow — Private Video Rooms
 
-A room-based video calling app with a deliberately quiet, cherry-inspired visual identity. Create a six-digit room, share an invite link, and talk face to face. There is no messaging interface.
+Morrow is a room-based video calling app with four distinct visual identities. Create a six-digit room, share an invite link, and talk face to face. There is no messaging interface. Create a six-digit room, share an invite link, and talk face to face. There is no messaging interface.
 
 ## Features
 
@@ -9,7 +9,7 @@ A room-based video calling app with a deliberately quiet, cherry-inspired visual
 - Responsive room lobby and live-call layout.
 - Camera and microphone permissions, local preview, mute, camera toggle, camera switching, and leave-call controls.
 - Camera look presets with a strength control.
-- Settings drawer with Cherry and Minimal appearance choices.
+- Settings drawer with four independently art-directed themes: Cherry, Minimal, Noir Signal, and Sunday Studio.
 - Device selection for microphone input, speaker output (where supported by the browser), and camera input.
 - Microphone processing preferences: echo cancellation, noise suppression, and automatic gain control.
 - Speaker tone test, camera quality preference, mirrored self-preview, and reset-to-default settings.
