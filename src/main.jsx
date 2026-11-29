@@ -4,22 +4,18 @@ import Peer from 'peerjs';
 import './styles.css';
 
 const FILTERS = [
-  { name: 'Original', css: 'none' },
-  { name: 'Warm film', css: 'sepia(.22) saturate(1.18) contrast(1.05)' },
-  { name: 'Soft glow', css: 'brightness(1.12) contrast(.9) saturate(1.08)' },
-  { name: 'Rose', css: 'sepia(.12) saturate(1.28) hue-rotate(320deg)' },
-  { name: 'Cool tone', css: 'saturate(1.12) hue-rotate(12deg) contrast(1.06)' },
-  { name: 'Noir', css: 'grayscale(1) contrast(1.18)' },
-  { name: 'Fade', css: 'contrast(.86) brightness(1.12) saturate(.72)' },
-  { name: 'Golden', css: 'sepia(.3) saturate(1.35) brightness(1.05)' },
-  { name: 'Dream', css: 'brightness(1.1) saturate(.82) hue-rotate(325deg)' },
-  { name: 'Vivid', css: 'saturate(1.65) contrast(1.12)' },
-  { name: 'Midnight', css: 'brightness(.78) contrast(1.22) saturate(1.12)' },
-  { name: 'Invert', css: 'invert(1) hue-rotate(180deg)' },
+  { name: 'Natural', css: 'none' }, { name: 'Cherry gloss', css: 'saturate(1.28) contrast(1.06) sepia(.08) hue-rotate(328deg)' },
+  { name: 'Rosé film', css: 'sepia(.2) saturate(1.2) contrast(1.04)' }, { name: 'Soft focus', css: 'brightness(1.1) contrast(.91) saturate(.9)' },
+  { name: 'Golden hour', css: 'sepia(.28) saturate(1.32) brightness(1.06)' }, { name: 'Cool morning', css: 'saturate(1.1) hue-rotate(12deg) contrast(1.05)' },
+  { name: 'Monochrome', css: 'grayscale(1) contrast(1.15)' }, { name: 'Fade', css: 'contrast(.86) brightness(1.12) saturate(.72)' },
+  { name: 'Vivid', css: 'saturate(1.6) contrast(1.1)' }, { name: 'Midnight', css: 'brightness(.78) contrast(1.2) saturate(1.12)' },
+  { name: 'Dream', css: 'brightness(1.1) saturate(.82) hue-rotate(325deg)' }, { name: 'Negative', css: 'invert(1) hue-rotate(180deg)' },
 ];
 const makeCode = () => String(100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000);
+const readPrefs = () => { try { return JSON.parse(localStorage.getItem('gather-preferences') || '{}'); } catch { return {}; } };
 
 function App() {
+  const saved = useRef(readPrefs()).current;
   const [screen, setScreen] = useState('home');
   const [roomCode, setRoomCode] = useState('');
   const [joinCode, setJoinCode] = useState('');
@@ -31,14 +27,49 @@ function App() {
   const [status, setStatus] = useState('');
   const [participants, setParticipants] = useState([]);
   const [copied, setCopied] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [theme, setTheme] = useState(saved.theme || 'cherry');
+  const [mirrorSelf, setMirrorSelf] = useState(saved.mirrorSelf !== false);
+  const [videoQuality, setVideoQuality] = useState(saved.videoQuality || '720p');
+  const [echoCancellation, setEchoCancellation] = useState(saved.echoCancellation !== false);
+  const [noiseSuppression, setNoiseSuppression] = useState(saved.noiseSuppression !== false);
+  const [autoGain, setAutoGain] = useState(saved.autoGain !== false);
+  const [devices, setDevices] = useState({ audioinput: [], audiooutput: [], videoinput: [] });
+  const [audioInput, setAudioInput] = useState(saved.audioInput || '');
+  const [audioOutput, setAudioOutput] = useState(saved.audioOutput || '');
+  const [cameraInput, setCameraInput] = useState(saved.cameraInput || '');
+  const [deviceMessage, setDeviceMessage] = useState('');
   const localVideo = useRef(null);
   const localStream = useRef(null);
   const peerRef = useRef(null);
   const callsRef = useRef(new Map());
   const remoteStreams = useRef(new Map());
-  const remoteEls = useRef(new Map());
-  const isHost = useRef(false);
-  const roomCodeRef = useRef('');
+  const audioContextRef = useRef(null);
+
+  useEffect(() => {
+    const prefs = { theme, mirrorSelf, videoQuality, echoCancellation, noiseSuppression, autoGain, audioInput, audioOutput, cameraInput };
+    localStorage.setItem('gather-preferences', JSON.stringify(prefs));
+    document.documentElement.dataset.theme = theme;
+  }, [theme, mirrorSelf, videoQuality, echoCancellation, noiseSuppression, autoGain, audioInput, audioOutput, cameraInput]);
+
+  const refreshDevices = useCallback(async () => {
+    if (!navigator.mediaDevices?.enumerateDevices) return;
+    try {
+      const list = await navigator.mediaDevices.enumerateDevices();
+      const grouped = { audioinput: [], audiooutput: [], videoinput: [] };
+      list.forEach(d => { if (grouped[d.kind]) grouped[d.kind].push({ deviceId: d.deviceId, label: d.label || (d.kind === 'audioinput' ? 'Microphone' : d.kind === 'audiooutput' ? 'Speaker' : 'Camera') + ' ' + (grouped[d.kind].length + 1) }); });
+      setDevices(grouped);
+      setAudioInput(current => current || grouped.audioinput[0]?.deviceId || '');
+      setAudioOutput(current => current || grouped.audiooutput[0]?.deviceId || '');
+      setCameraInput(current => current || grouped.videoinput[0]?.deviceId || '');
+    } catch { setDeviceMessage('Could not list devices in this browser.'); }
+  }, []);
+
+  useEffect(() => {
+    refreshDevices();
+    navigator.mediaDevices?.addEventListener?.('devicechange', refreshDevices);
+    return () => navigator.mediaDevices?.removeEventListener?.('devicechange', refreshDevices);
+  }, [refreshDevices]);
 
   const stopMedia = useCallback(() => {
     localStream.current?.getTracks().forEach(track => track.stop());
@@ -58,27 +89,35 @@ function App() {
     setRoomCode('');
     setCameraOff(false);
     setMuted(false);
+    window.history.replaceState({}, '', window.location.pathname);
   }, [stopMedia]);
 
-  const startMedia = useCallback(async (direction = 'user') => {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: true,
-      video: { facingMode: direction, width: { ideal: 1280 }, height: { ideal: 720 } }
-    });
+  const mediaConstraints = useCallback((includeAudio = true) => {
+    const sizes = { '480p': [640, 480], '720p': [1280, 720], '1080p': [1920, 1080] };
+    const [width, height] = sizes[videoQuality] || sizes['720p'];
+    return {
+      audio: includeAudio ? {
+        ...(audioInput ? { deviceId: { exact: audioInput } } : {}),
+        echoCancellation, noiseSuppression, autoGainControl: autoGain
+      } : false,
+      video: {
+        ...(cameraInput ? { deviceId: { exact: cameraInput } } : facing === 'environment' ? { facingMode: 'environment' } : { facingMode: 'user' }),
+        width: { ideal: width }, height: { ideal: height }
+      }
+    };
+  }, [audioInput, cameraInput, echoCancellation, noiseSuppression, autoGain, videoQuality, facing]);
+
+  const startMedia = useCallback(async () => {
+    const stream = await navigator.mediaDevices.getUserMedia(mediaConstraints(true));
     localStream.current = stream;
     if (localVideo.current) localVideo.current.srcObject = stream;
+    await refreshDevices();
     return stream;
-  }, []);
+  }, [mediaConstraints, refreshDevices]);
 
   const attachRemote = useCallback((peerId, stream) => {
     remoteStreams.current.set(peerId, stream);
     setParticipants([...remoteStreams.current.keys()]);
-    const call = callsRef.current.get(peerId);
-    if (call) call.on('close', () => {
-      remoteStreams.current.delete(peerId);
-      callsRef.current.delete(peerId);
-      setParticipants([...remoteStreams.current.keys()]);
-    });
   }, []);
 
   const hostIncoming = useCallback((peer, stream) => {
@@ -87,14 +126,12 @@ function App() {
       callsRef.current.set(incoming.peer, incoming);
       incoming.on('stream', remote => {
         attachRemote(incoming.peer, remote);
-        // Send this participant's stream to everyone already in the room.
         for (const [id] of remoteStreams.current) {
           if (id !== incoming.peer) {
             const relay = peer.call(id, remote, { metadata: { participantId: incoming.peer } });
             if (relay) callsRef.current.set(id + ':' + incoming.peer, relay);
           }
         }
-        // Send existing participants to the newly joined peer.
         for (const [id, existingStream] of remoteStreams.current) {
           if (id !== incoming.peer) {
             const relay = peer.call(incoming.peer, existingStream, { metadata: { participantId: id } });
@@ -102,10 +139,7 @@ function App() {
           }
         }
       });
-      incoming.on('close', () => {
-        remoteStreams.current.delete(incoming.peer);
-        setParticipants([...remoteStreams.current.keys()]);
-      });
+      incoming.on('close', () => { remoteStreams.current.delete(incoming.peer); setParticipants([...remoteStreams.current.keys()]); });
     });
   }, [attachRemote]);
 
@@ -114,46 +148,33 @@ function App() {
     setStatus('Starting your camera…');
     try {
       const stream = localStream.current || await startMedia();
-      const code = makeCode();
-      const peer = new Peer(code, { debug: 1 });
+      const peer = new Peer(makeCode());
       peerRef.current = peer;
-      isHost.current = true;
       peer.on('open', id => {
-        roomCodeRef.current = id;
-        setRoomCode(id);
-        setScreen('call');
-        setStatus('');
+        setRoomCode(id); setScreen('call'); setStatus('');
+        window.history.replaceState({}, '', '?room=' + id);
         hostIncoming(peer, stream);
       });
       peer.on('error', error => {
-        if (error.type === 'unavailable-id') {
-          peer.destroy();
-          peerRef.current = null;
-          createRoom(attempt + 1);
-        } else {
-          setStatus('Connection issue. Check your network and try again.');
-        }
+        if (error.type === 'unavailable-id') { peer.destroy(); peerRef.current = null; createRoom(attempt + 1); }
+        else setStatus('Connection issue. Check your network and try again.');
       });
     } catch (error) {
-      setStatus(error.name === 'NotAllowedError' ? 'Camera and microphone permission is needed to create a room.' : 'Could not start your camera. Check that it is available.');
+      setStatus(error.name === 'NotAllowedError' ? 'Allow camera and microphone access to start a room.' : 'Could not start your camera. Check your device and permissions.');
     }
   };
 
   const joinRoom = async (code = joinCode) => {
     const clean = code.replace(/\D/g, '');
-    if (!/^\d{6}$/.test(clean)) { setStatus('Enter a valid 6-digit room code.'); return; }
+    if (!/^\d{6}$/.test(clean)) { setStatus('Enter a valid six-digit room code.'); return; }
     setStatus('Joining room…');
     try {
       const stream = await startMedia();
       const peer = new Peer();
       peerRef.current = peer;
-      isHost.current = false;
       peer.on('call', incoming => {
         incoming.answer(stream);
-        incoming.on('stream', remote => {
-          const participantId = incoming.metadata?.participantId || incoming.peer;
-          attachRemote(participantId, remote);
-        });
+        incoming.on('stream', remote => attachRemote(incoming.metadata?.participantId || incoming.peer, remote));
       });
       peer.on('open', () => {
         const call = peer.call(clean, stream);
@@ -162,62 +183,77 @@ function App() {
         call.on('stream', remote => attachRemote(clean, remote));
         call.on('close', () => setStatus('The room host has ended the call.'));
         call.on('error', () => setStatus('Could not connect to that room.'));
-        setRoomCode(clean);
-        setScreen('call');
-        setStatus('');
+        setRoomCode(clean); setScreen('call'); setStatus('');
+        window.history.replaceState({}, '', '?room=' + clean);
       });
       peer.on('error', error => setStatus(error.type === 'peer-unavailable' ? 'Room not found. Check the code and try again.' : 'Could not connect. Please try again.'));
     } catch (error) {
-      setStatus(error.name === 'NotAllowedError' ? 'Camera and microphone permission is needed to join.' : 'Could not start your camera. Check that it is available.');
+      setStatus(error.name === 'NotAllowedError' ? 'Allow camera and microphone access to join.' : 'Could not start your camera. Check your device and permissions.');
     }
   };
 
   useEffect(() => {
-    if (screen === 'call' && localVideo.current && localStream.current) {
-      localVideo.current.srcObject = localStream.current;
-    }
+    if (screen === 'call' && localVideo.current && localStream.current) localVideo.current.srcObject = localStream.current;
   }, [screen]);
+  useEffect(() => () => { callsRef.current.forEach(call => call.close()); peerRef.current?.destroy(); stopMedia(); }, [stopMedia]);
 
-  useEffect(() => () => {
-    callsRef.current.forEach(call => call.close());
-    peerRef.current?.destroy();
-    stopMedia();
-  }, [stopMedia]);
-
-  const toggleTrack = (kind) => {
+  const toggleTrack = kind => {
     const track = localStream.current?.getTracks().find(t => t.kind === kind);
     if (!track) return;
     track.enabled = !track.enabled;
-    if (kind === 'audio') setMuted(!track.enabled);
-    else setCameraOff(!track.enabled);
+    if (kind === 'audio') setMuted(!track.enabled); else setCameraOff(!track.enabled);
   };
 
-  const switchCamera = async () => {
-    if (!navigator.mediaDevices?.getUserMedia) return;
+  const replaceDevice = async kind => {
+    if (!localStream.current) { setDeviceMessage('Device preference saved. It will be used the next time you join.'); return; }
     try {
-      const next = facing === 'user' ? 'environment' : 'user';
-      const replacement = await navigator.mediaDevices.getUserMedia({ video: { facingMode: next }, audio: false });
-      const track = replacement.getVideoTracks()[0];
+      const nextStream = await navigator.mediaDevices.getUserMedia(mediaConstraints(true));
+      const nextTrack = kind === 'audio' ? nextStream.getAudioTracks()[0] : nextStream.getVideoTracks()[0];
+      const oldTrack = localStream.current.getTracks().find(t => t.kind === kind);
+      for (const call of callsRef.current.values()) {
+        const sender = call.peerConnection?.getSenders().find(s => s.track?.kind === kind);
+        if (sender && nextTrack) await sender.replaceTrack(nextTrack);
+      }
+      if (oldTrack) { localStream.current.removeTrack(oldTrack); oldTrack.stop(); }
+      if (nextTrack) localStream.current.addTrack(nextTrack);
+      nextStream.getTracks().filter(t => t !== nextTrack).forEach(t => t.stop());
+      if (localVideo.current) localVideo.current.srcObject = localStream.current;
+      setDeviceMessage(kind === 'audio' ? 'Microphone changed.' : 'Camera changed.');
+    } catch { setDeviceMessage('Could not switch device. Check its permission and availability.'); }
+  };
+
+  useEffect(() => { if (localStream.current && audioInput) replaceDevice('audio'); }, [audioInput]);
+  useEffect(() => { if (localStream.current && cameraInput) replaceDevice('video'); }, [cameraInput]);
+
+  const switchCamera = async () => {
+    const next = facing === 'user' ? 'environment' : 'user';
+    setCameraInput('');
+    setFacing(next);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: next }, audio: false });
+      const track = stream.getVideoTracks()[0];
       const old = localStream.current.getVideoTracks()[0];
       for (const call of callsRef.current.values()) {
         const sender = call.peerConnection?.getSenders().find(s => s.track?.kind === 'video');
         if (sender) await sender.replaceTrack(track);
       }
-      localStream.current.removeTrack(old);
-      localStream.current.addTrack(track);
-      old?.stop();
-      replacement.getAudioTracks().forEach(t => t.stop());
-      setFacing(next);
+      localStream.current.removeTrack(old); localStream.current.addTrack(track); old?.stop();
       if (localVideo.current) localVideo.current.srcObject = localStream.current;
     } catch { setStatus('Camera switching is not available on this device.'); }
   };
 
-  const copy = async (value) => {
+  const copy = async value => {
+    try { await navigator.clipboard.writeText(value); setCopied(true); window.setTimeout(() => setCopied(false), 1600); }
+    catch { setStatus('Clipboard access is unavailable.'); }
+  };
+
+  const testSpeaker = async () => {
     try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1600);
-    } catch { setStatus('Clipboard access is unavailable.'); }
+      const audio = new Audio('data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=');
+      if (audioOutput && typeof audio.setSinkId === 'function') await audio.setSinkId(audioOutput);
+      await audio.play();
+      setDeviceMessage('Speaker output test sent.'); 
+    } catch { setDeviceMessage('Speaker test is unavailable in this browser.'); }
   };
 
   const inviteUrl = roomCode ? window.location.origin + window.location.pathname + '?room=' + roomCode : '';
@@ -226,78 +262,107 @@ function App() {
     if (code && /^\d{6}$/.test(code)) setJoinCode(code);
   }, []);
 
-  const videoFilter = FILTERS[filter].css === 'none' ? 'none' : FILTERS[filter].css;
-  const videoStyle = { filter: videoFilter, opacity: intensity / 100 };
+  const activeFilter = FILTERS[filter];
+  const videoStyle = { filter: activeFilter.css, opacity: intensity / 100, transform: mirrorSelf && facing === 'user' ? 'scaleX(-1)' : 'none' };
 
-  return <main className="app-shell">
+  return <main className={'app-shell theme-' + theme}>
     <header className="topbar">
-      <a className="brand" href="#" onClick={e => { e.preventDefault(); if (screen === 'call') endRoom(); }}><span className="brand-mark">g</span> gather<span className="brand-dot">.</span></a>
-      <span className="top-note">PRIVATE VIDEO ROOMS</span>
-      <button className="quiet-button" onClick={() => setScreen('home')}>Home</button>
+      <a className="brand" href="#" onClick={e => { e.preventDefault(); if (screen === 'call') endRoom(); else setScreen('home'); }}><span className="brand-mark">{theme === 'cherry' ? '✳' : 'g'}</span><span>{theme === 'cherry' ? 'chérie' : 'gather'}<span className="brand-dot">.</span></span></a>
+      <span className="top-note">PRIVATE VIDEO ROOMS <span className="top-note-dot">•</span> NO CHAT</span>
+      <div className="top-actions"><button className="quiet-button" onClick={() => setScreen('home')}>Home</button><button className="settings-trigger" aria-label="Open settings" title="Settings" onClick={() => { setSettingsOpen(true); refreshDevices(); }}>⚙</button></div>
     </header>
 
     {screen === 'home' ? <section className="home">
       <div className="intro">
         <span className="eyebrow"><i/> A little space to catch up</span>
-        <h1>Good calls.<br/><em>No noise.</em></h1>
-        <p>Make a room, share a code, and see each other. That's it.</p>
+        <h1>{theme === 'cherry' ? <>Meet me<br/><em>under the cherry tree.</em></> : <>Good calls.<br/><em>No noise.</em></>}</h1>
+        <p>{theme === 'cherry' ? 'A room for your favourite people. Just faces, voices, and time together.' : 'Make a room, share a code, and see each other. That’s it.'}</p>
+        <div className="intro-stamp"><span>✳</span><span>JUST YOU<br/>AND YOUR PEOPLE</span></div>
       </div>
       <div className="room-panel">
+        <div className="room-panel-top"><span>YOUR LITTLE CORNER</span><span>01 — 02</span></div>
         <div className="room-action create">
-          <div className="action-index">01 / HOST</div>
-          <h2>Start a room</h2>
-          <p>Get a private six-digit code and invite your people.</p>
+          <div className="action-index">01 / HOST</div><h2>Open a room</h2><p>Make a private space and invite your people in.</p>
           <button className="primary-button" onClick={createRoom}>Create a room <span>↗</span></button>
         </div>
         <div className="panel-rule"/>
         <div className="room-action join">
-          <div className="action-index">02 / JOIN</div>
-          <h2>Have a code?</h2>
-          <p>Enter the six digits your friend shared with you.</p>
-          <div className="join-row">
-            <input aria-label="Six-digit room code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="000 000" value={joinCode} onChange={e => setJoinCode(e.target.value.replace(/\D/g, '').slice(0,6))} onKeyDown={e => e.key === 'Enter' && joinRoom()}/>
-            <button className="dark-button" onClick={() => joinRoom()}>Join room <span>→</span></button>
-          </div>
+          <div className="action-index">02 / JOIN</div><h2>Have a room code?</h2><p>Enter the six digits your friend shared with you.</p>
+          <div className="join-row"><input aria-label="Six-digit room code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="000 000" value={joinCode} onChange={e => setJoinCode(e.target.value.replace(/\D/g, '').slice(0,6))} onKeyDown={e => e.key === 'Enter' && joinRoom()}/><button className="dark-button" onClick={() => joinRoom()}>Join room <span>→</span></button></div>
         </div>
+        <div className="room-panel-foot"><span>✿ A PRIVATE PLACE</span><span>UP TO 6 PEOPLE</span></div>
       </div>
       {status && <p className="status-message" role="status">{status}</p>}
-      <div className="home-foot"><span>VIDEO ONLY. NO CHAT.</span><span>BUILT FOR THE PEOPLE YOU KNOW.</span></div>
+      <div className="home-foot"><span>VIDEO ONLY. NO CHAT.</span><span>MADE FOR THE PEOPLE YOU KNOW.</span></div>
     </section> : <section className="call-layout">
-      <div className="call-heading">
-        <div><span className="eyebrow"><i/> ROOM IN SESSION</span><h1>You're in the room.</h1></div>
-        <div className="room-code"><span>ROOM CODE</span><strong>{roomCode.slice(0,3)} {roomCode.slice(3)}</strong><button onClick={() => copy(inviteUrl)}>{copied ? 'Copied' : 'Copy invite'}</button></div>
+      <div className="call-heading"><div><span className="eyebrow"><i/> ROOM IN SESSION</span><h1>You're in the room.</h1><p className="call-subtitle">Take your time. You're right where you need to be.</p></div>
+        <div className="room-code"><span>ROOM CODE</span><strong>{roomCode.slice(0,3)} {roomCode.slice(3)}</strong><button onClick={() => copy(inviteUrl)}>{copied ? 'Copied ✓' : 'Copy invite ↗'}</button></div>
       </div>
       <div className="stage">
-        <div className="video-tile local-tile">
-          <video ref={localVideo} autoPlay muted playsInline style={videoStyle}/>
-          <span className="tile-label">You {muted ? '· muted' : ''}</span>
-        </div>
-        {[...remoteStreams.current.entries()].map(([id]) => <RemoteTile key={id} id={id} stream={remoteStreams.current.get(id)} filter={FILTERS[filter].css}/>)}
-        {participants.length === 0 && <div className="waiting-tile"><div className="waiting-icon">◌</div><h2>Waiting for your people</h2><p>Share your room code to bring everyone in.</p><strong>{roomCode.slice(0,3)} {roomCode.slice(3)}</strong><button onClick={() => copy(inviteUrl)}>{copied ? 'Copied!' : 'Copy invite link'}</button></div>}
+        <div className="video-tile local-tile"><video ref={localVideo} autoPlay muted playsInline style={videoStyle}/><span className="tile-label">You {muted ? '· muted' : ''}</span><span className="video-corner">✳</span></div>
+        {[...remoteStreams.current.entries()].map(([id, stream]) => <RemoteTile key={id} id={id} stream={stream} filter={activeFilter.css} outputDeviceId={audioOutput}/>)}
+        {participants.length === 0 && <div className="waiting-tile"><div className="waiting-art">✿</div><h2>Saving you a seat.</h2><p>Share the room code and your people can join.</p><strong>{roomCode.slice(0,3)} {roomCode.slice(3)}</strong><button onClick={() => copy(inviteUrl)}>{copied ? 'Copied!' : 'Copy invite link ↗'}</button></div>}
       </div>
       <div className="call-bottom">
         <div className="controls">
-          <button className={muted ? 'control active' : 'control'} onClick={() => toggleTrack('audio')} aria-label={muted ? 'Unmute microphone' : 'Mute microphone'}>{muted ? 'Mic off' : 'Mic on'}</button>
-          <button className={cameraOff ? 'control active' : 'control'} onClick={() => toggleTrack('video')} aria-label={cameraOff ? 'Turn camera on' : 'Turn camera off'}>{cameraOff ? 'Camera off' : 'Camera on'}</button>
-          <button className="control" onClick={switchCamera}>Flip camera</button>
+          <button className={muted ? 'control active' : 'control'} onClick={() => toggleTrack('audio')} aria-label={muted ? 'Unmute microphone' : 'Mute microphone'}><span>{muted ? '◌' : '♫'}</span>{muted ? 'Mic off' : 'Mic on'}</button>
+          <button className={cameraOff ? 'control active' : 'control'} onClick={() => toggleTrack('video')} aria-label={cameraOff ? 'Turn camera on' : 'Turn camera off'}><span>{cameraOff ? '◉' : '▣'}</span>{cameraOff ? 'Camera off' : 'Camera on'}</button>
+          <button className="control" onClick={switchCamera}><span>↻</span>Flip camera</button>
+          <button className="control" onClick={() => setSettingsOpen(true)}><span>⚙</span>Audio & video</button>
           <button className="end-button" onClick={endRoom}>Leave call</button>
         </div>
-        <div className="filter-panel">
-          <div className="filter-head"><span>CAMERA LOOKS</span><span>{FILTERS[filter].name.toUpperCase()}</span></div>
+        <div className="filter-panel"><div className="filter-head"><span>CAMERA LOOKS</span><span>{activeFilter.name.toUpperCase()}</span></div>
           <div className="filter-list">{FILTERS.map((item, index) => <button key={item.name} className={filter === index ? 'filter-chip selected' : 'filter-chip'} onClick={() => setFilter(index)}>{item.name}</button>)}</div>
-          <label className="intensity">Intensity <input type="range" min="0" max="100" value={intensity} onChange={e => setIntensity(Number(e.target.value))}/><span>{intensity}%</span></label>
+          <label className="intensity">Filter strength <input type="range" min="0" max="100" value={intensity} onChange={e => setIntensity(Number(e.target.value))}/><span>{intensity}%</span></label>
         </div>
       </div>
       {status && <p className="status-message" role="status">{status}</p>}
     </section>}
-    <footer className="footer"><span>GATHER / 01</span><span>Your camera stays in your browser until you join a call.</span><span>© 2026</span></footer>
+    <footer className="footer"><span>CHÉRIE / PRIVATE ROOMS</span><span>Your camera and microphone stay in your browser until you join a call.</span><span>© 2026</span></footer>
+
+    {settingsOpen && <div className="settings-backdrop" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget) setSettingsOpen(false); }}>
+      <section className="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+        <div className="settings-header"><div><span className="eyebrow">MAKE IT YOURS</span><h2 id="settings-title">Settings <span>✳</span></h2></div><button className="close-settings" aria-label="Close settings" onClick={() => setSettingsOpen(false)}>×</button></div>
+        <div className="settings-content">
+          <section className="settings-section"><div className="settings-section-title"><span>01</span><div><h3>Appearance</h3><p>Choose the atmosphere of your room.</p></div></div>
+            <div className="theme-options">
+              <button className={theme === 'cherry' ? 'theme-option chosen cherry-option' : 'theme-option cherry-option'} onClick={() => setTheme('cherry')}><span className="theme-swatch cherry-swatch">✿</span><span><b>Cherry</b><small>Sweet, editorial, playful</small></span><i>{theme === 'cherry' ? '✓' : ''}</i></button>
+              <button className={theme === 'minimal' ? 'theme-option chosen minimal-option' : 'theme-option minimal-option'} onClick={() => setTheme('minimal')}><span className="theme-swatch minimal-swatch">g.</span><span><b>Minimal</b><small>Quiet, clean, understated</small></span><i>{theme === 'minimal' ? '✓' : ''}</i></button>
+            </div>
+          </section>
+          <section className="settings-section"><div className="settings-section-title"><span>02</span><div><h3>Microphone</h3><p>Choose how your voice is captured.</p></div></div>
+            <label className="setting-field"><span>Input device</span><select value={audioInput} onChange={e => setAudioInput(e.target.value)}><option value="">System default</option>{devices.audioinput.map(d => <option key={d.deviceId} value={d.deviceId}>{d.label}</option>)}</select></label>
+            <div className="toggle-row"><div><b>Echo cancellation</b><small>Reduce sound from your speakers entering the mic.</small></div><button className={echoCancellation ? 'switch on' : 'switch'} role="switch" aria-checked={echoCancellation} onClick={() => setEchoCancellation(v => !v)}><i/></button></div>
+            <div className="toggle-row"><div><b>Noise suppression</b><small>Reduce steady background noise.</small></div><button className={noiseSuppression ? 'switch on' : 'switch'} role="switch" aria-checked={noiseSuppression} onClick={() => setNoiseSuppression(v => !v)}><i/></button></div>
+            <div className="toggle-row"><div><b>Automatic mic level</b><small>Let your browser adjust microphone gain.</small></div><button className={autoGain ? 'switch on' : 'switch'} role="switch" aria-checked={autoGain} onClick={() => setAutoGain(v => !v)}><i/></button></div>
+          </section>
+          <section className="settings-section"><div className="settings-section-title"><span>03</span><div><h3>Speaker</h3><p>Choose where you hear everyone.</p></div></div>
+            <label className="setting-field"><span>Output device</span><select value={audioOutput} onChange={e => setAudioOutput(e.target.value)}><option value="">System default</option>{devices.audiooutput.map(d => <option key={d.deviceId} value={d.deviceId}>{d.label}</option>)}</select></label>
+            <button className="test-button" onClick={testSpeaker}>Play speaker test <span>↗</span></button>
+            <p className="compat-note">Changing output devices requires browser support for audio output selection. Some browsers only allow the system default.</p>
+          </section>
+          <section className="settings-section"><div className="settings-section-title"><span>04</span><div><h3>Camera</h3><p>Fine-tune your picture before and during a call.</p></div></div>
+            <label className="setting-field"><span>Camera device</span><select value={cameraInput} onChange={e => setCameraInput(e.target.value)}><option value="">System default</option>{devices.videoinput.map(d => <option key={d.deviceId} value={d.deviceId}>{d.label}</option>)}</select></label>
+            <label className="setting-field"><span>Video quality</span><select value={videoQuality} onChange={e => setVideoQuality(e.target.value)}><option value="480p">Standard · 480p</option><option value="720p">High · 720p</option><option value="1080p">Full HD · 1080p</option></select></label>
+            <div className="toggle-row"><div><b>Mirror my preview</b><small>Show your self-view like a mirror. Others see the normal view.</small></div><button className={mirrorSelf ? 'switch on' : 'switch'} role="switch" aria-checked={mirrorSelf} onClick={() => setMirrorSelf(v => !v)}><i/></button></div>
+          </section>
+          <section className="settings-section last-settings"><div className="settings-section-title"><span>05</span><div><h3>About & privacy</h3><p>Simple by design. No chat, recording, or account.</p></div></div><div className="privacy-note"><span>♡</span><p>Camera and microphone access is only requested when you create or join a room. Room codes are identifiers, not passwords. Share them privately.</p></div></section>
+          {deviceMessage && <p className="device-message" role="status">{deviceMessage}</p>}
+        </div>
+        <div className="settings-footer"><span>YOUR PREFERENCES SAVE ON THIS DEVICE</span><button onClick={() => setSettingsOpen(false)}>Done</button></div>
+      </section>
+    </div>}
   </main>;
 }
 
-function RemoteTile({ id, stream, filter }) {
+function RemoteTile({ id, stream, filter, outputDeviceId }) {
   const ref = useRef(null);
-  useEffect(() => { if (ref.current) ref.current.srcObject = stream; }, [stream]);
-  return <div className="video-tile remote-tile"><video ref={ref} autoPlay playsInline style={{filter}}/><span className="tile-label">Guest</span></div>;
+  useEffect(() => {
+    if (!ref.current) return;
+    ref.current.srcObject = stream;
+    if (outputDeviceId && typeof ref.current.setSinkId === 'function') ref.current.setSinkId(outputDeviceId).catch(() => {});
+  }, [stream, outputDeviceId]);
+  return <div className="video-tile remote-tile"><video ref={ref} autoPlay playsInline style={{filter}}/><span className="tile-label">Guest</span><span className="video-corner">✿</span></div>;
 }
 
 createRoot(document.getElementById('root')).render(<App />);
