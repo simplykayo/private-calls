@@ -282,16 +282,16 @@ function App() {
 
   return <main className={'app-shell theme-' + theme}>
     <header className="topbar">
-      <a className="brand" href="#" onClick={e => { e.preventDefault(); if (screen === 'call') endRoom(); else setScreen('home'); }}><span className="brand-mark">{theme === 'cherry' ? '✳' : 'g'}</span><span>{theme === 'cherry' ? 'chérie' : 'gather'}<span className="brand-dot">.</span></span></a>
+      <a className="brand" href="#" onClick={e => { e.preventDefault(); if (screen === 'call') endRoom(); else setScreen('home'); }}><span className="brand-mark">M</span><span>Morrow<span className="brand-dot">.</span></span></a>
       <span className="top-note">PRIVATE VIDEO ROOMS <span className="top-note-dot">•</span> NO CHAT</span>
       <div className="top-actions"><button className="quiet-button" onClick={() => setScreen('home')}>Home</button><button className="settings-trigger" aria-label="Open settings" title="Settings" onClick={() => { setSettingsOpen(true); refreshDevices(); }}>⚙</button></div>
     </header>
 
     {screen === 'home' ? <section className="home">
       <div className="intro">
-        <span className="eyebrow"><i/> A little space to catch up</span>
-        <h1>{theme === 'cherry' ? <>Meet me<br/><em>under the cherry tree.</em></> : <>Good calls.<br/><em>No noise.</em></>}</h1>
-        <p>{theme === 'cherry' ? 'A room for your favourite people. Just faces, voices, and time together.' : 'Make a room, share a code, and see each other. That’s it.'}</p>
+        <span className="eyebrow"><i/> {theme === 'noir' ? 'SIGNAL OPEN · PEOPLE CONNECTED' : theme === 'sunroom' ? 'A BRIGHTER WAY TO CATCH UP' : 'A little space to catch up'}</span>
+        <h1>{theme === 'cherry' ? <>Meet me<br/><em>under the cherry tree.</em></> : theme === 'minimal' ? <>Good calls.<br/><em>No noise.</em></> : theme === 'noir' ? <>The room is<br/><em>yours.</em></> : <>Make room<br/><em>for good days.</em></>}</h1>
+        <p>{theme === 'cherry' ? 'A room for your favourite people. Just faces, voices, and time together.' : theme === 'minimal' ? 'Make a room, share a code, and see each other. That’s it.' : theme === 'noir' ? 'A direct line to your people. No feed, no chatter, just the signal.' : 'Bring your favourite faces together for a little sunshine, wherever you are.'}</p>
         <div className="intro-stamp"><span>✳</span><span>JUST YOU<br/>AND YOUR PEOPLE</span></div>
       </div>
       <div className="room-panel">
@@ -333,7 +333,7 @@ function App() {
       </div>
       {status && <p className="status-message" role="status">{status}</p>}
     </section>}
-    <footer className="footer"><span>CHÉRIE / PRIVATE ROOMS</span><span>Your camera and microphone stay in your browser until you join a call.</span><span>© 2026</span></footer>
+    <footer className="footer"><span>MORROW / PRIVATE ROOMS</span><span>Your camera and microphone stay in your browser until you join a call.</span><span>© 2026</span></footer>
 
     {settingsOpen && <div className="settings-backdrop" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget) setSettingsOpen(false); }}>
       <section className="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title">
@@ -341,8 +341,10 @@ function App() {
         <div className="settings-content">
           <section className="settings-section"><div className="settings-section-title"><span>01</span><div><h3>Appearance</h3><p>Choose the atmosphere of your room.</p></div></div>
             <div className="theme-options">
-              <button className={theme === 'cherry' ? 'theme-option chosen cherry-option' : 'theme-option cherry-option'} onClick={() => setTheme('cherry')}><span className="theme-swatch cherry-swatch">✿</span><span><b>Cherry</b><small>Sweet, editorial, playful</small></span><i>{theme === 'cherry' ? '✓' : ''}</i></button>
-              <button className={theme === 'minimal' ? 'theme-option chosen minimal-option' : 'theme-option minimal-option'} onClick={() => setTheme('minimal')}><span className="theme-swatch minimal-swatch">g.</span><span><b>Minimal</b><small>Quiet, clean, understated</small></span><i>{theme === 'minimal' ? '✓' : ''}</i></button>
+              <button className={theme === 'cherry' ? 'theme-option chosen cherry-option' : 'theme-option cherry-option'} onClick={() => setTheme('cherry')}><span className="theme-swatch cherry-swatch">✿</span><span><b>Cherry</b><small>Romantic, editorial, warm</small></span><i>{theme === 'cherry' ? '✓' : ''}</i></button>
+              <button className={theme === 'minimal' ? 'theme-option chosen minimal-option' : 'theme-option minimal-option'} onClick={() => setTheme('minimal')}><span className="theme-swatch minimal-swatch">M.</span><span><b>Minimal</b><small>Quiet, clean, understated</small></span><i>{theme === 'minimal' ? '✓' : ''}</i></button>
+              <button className={theme === 'noir' ? 'theme-option chosen noir-option' : 'theme-option noir-option'} onClick={() => setTheme('noir')}><span className="theme-swatch noir-swatch">N°</span><span><b>Noir Signal</b><small>Dark, technical, broadcast-led</small></span><i>{theme === 'noir' ? '✓' : ''}</i></button>
+              <button className={theme === 'sunroom' ? 'theme-option chosen sunroom-option' : 'theme-option sunroom-option'} onClick={() => setTheme('sunroom')}><span className="theme-swatch sunroom-swatch">☼</span><span><b>Sunday Studio</b><small>Sunny, playful, print-inspired</small></span><i>{theme === 'sunroom' ? '✓' : ''}</i></button>
             </div>
           </section>
           <section className="settings-section"><div className="settings-section-title"><span>02</span><div><h3>Microphone</h3><p>Choose how your voice is captured.</p></div></div>
