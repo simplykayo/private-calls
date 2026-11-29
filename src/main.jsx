@@ -215,15 +215,16 @@ function App() {
         if (sender && nextTrack) await sender.replaceTrack(nextTrack);
       }
       if (oldTrack) { localStream.current.removeTrack(oldTrack); oldTrack.stop(); }
-      if (nextTrack) localStream.current.addTrack(nextTrack);
+      if (nextTrack) { nextTrack.enabled = kind === 'audio' ? !muted : !cameraOff; localStream.current.addTrack(nextTrack); }
       nextStream.getTracks().filter(t => t !== nextTrack).forEach(t => t.stop());
       if (localVideo.current) localVideo.current.srcObject = localStream.current;
       setDeviceMessage(kind === 'audio' ? 'Microphone changed.' : 'Camera changed.');
     } catch { setDeviceMessage('Could not switch device. Check its permission and availability.'); }
   };
 
-  useEffect(() => { if (localStream.current && audioInput) replaceDevice('audio'); }, [audioInput]);
-  useEffect(() => { if (localStream.current && cameraInput) replaceDevice('video'); }, [cameraInput]);
+  useEffect(() => { if (screen === 'call' && localStream.current && audioInput) replaceDevice('audio'); }, [audioInput, screen]);
+  useEffect(() => { if (screen === 'call' && localStream.current && cameraInput) replaceDevice('video'); }, [cameraInput, screen]);
+  useEffect(() => { if (screen === 'call' && localStream.current) replaceDevice('audio'); }, [echoCancellation, noiseSuppression, autoGain]);
 
   const switchCamera = async () => {
     const next = facing === 'user' ? 'environment' : 'user';
@@ -241,6 +242,8 @@ function App() {
       if (localVideo.current) localVideo.current.srcObject = localStream.current;
     } catch { setStatus('Camera switching is not available on this device.'); }
   };
+
+  const resetSettings = () => { setTheme('cherry'); setMirrorSelf(true); setVideoQuality('720p'); setEchoCancellation(true); setNoiseSuppression(true); setAutoGain(true); setAudioInput(''); setAudioOutput(''); setCameraInput(''); setDeviceMessage('Preferences restored to their defaults.'); };
 
   const copy = async value => {
     try { await navigator.clipboard.writeText(value); setCopied(true); window.setTimeout(() => setCopied(false), 1600); }
@@ -358,7 +361,7 @@ function App() {
             <label className="setting-field"><span>Video quality</span><select value={videoQuality} onChange={e => setVideoQuality(e.target.value)}><option value="480p">Standard · 480p</option><option value="720p">High · 720p</option><option value="1080p">Full HD · 1080p</option></select></label>
             <div className="toggle-row"><div><b>Mirror my preview</b><small>Show your self-view like a mirror. Others see the normal view.</small></div><button className={mirrorSelf ? 'switch on' : 'switch'} role="switch" aria-checked={mirrorSelf} onClick={() => setMirrorSelf(v => !v)}><i/></button></div>
           </section>
-          <section className="settings-section last-settings"><div className="settings-section-title"><span>05</span><div><h3>About & privacy</h3><p>Simple by design. No chat, recording, or account.</p></div></div><div className="privacy-note"><span>♡</span><p>Camera and microphone access is only requested when you create or join a room. Room codes are identifiers, not passwords. Share them privately.</p></div></section>
+          <section className="settings-section last-settings"><div className="settings-section-title"><span>05</span><div><h3>About & privacy</h3><p>Simple by design. No chat, recording, or account.</p></div></div><div className="privacy-note"><span>♡</span><p>Camera and microphone access is only requested when you create or join a room. Room codes are identifiers, not passwords. Share them privately.</p></div><button className="reset-button" onClick={resetSettings}>Reset preferences to default</button></section>
           {deviceMessage && <p className="device-message" role="status">{deviceMessage}</p>}
         </div>
         <div className="settings-footer"><span>YOUR PREFERENCES SAVE ON THIS DEVICE</span><button onClick={() => setSettingsOpen(false)}>Done</button></div>
