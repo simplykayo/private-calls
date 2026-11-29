@@ -31,3 +31,7 @@
 .noir-swatch{background:#1b211c;color:#c9f36a}.sunroom-swatch{background:#f4d77e;color:#d94f37}
 @media(max-width:850px){.theme-noir .home,.theme-sunroom .home{grid-template-columns:1fr;gap:24px}.theme-noir .intro{min-height:410px;padding:36px 25px}.theme-noir .intro h1{margin-top:62px}.theme-noir .intro-stamp{left:25px;bottom:20px}.theme-sunroom .intro{min-height:390px;padding:28px 24px}.theme-sunroom .intro h1{margin-top:42px}}
 @media(max-width:480px){.theme-noir .intro h1{font-size:clamp(54px,14vw,76px);letter-spacing:-3px}.theme-sunroom .intro h1{font-size:clamp(52px,13vw,72px);letter-spacing:-3px}.theme-noir .room-panel,.theme-sunroom .room-panel{padding:24px 20px 18px}.theme-noir .settings-dialog,.theme-sunroom .settings-dialog{width:100%}}
+
+.remote-audio-enable{position:absolute;right:12px;top:12px;z-index:3;padding:9px 12px;border:1px solid #ffffff88;background:#171a16e8;color:#fff;font:inherit;font-size:11px;cursor:pointer}
+.theme-noir .remote-audio-enable{background:#c9f36a;color:#111411;border-color:#c9f36a}
+.theme-sunroom .remote-audio-enable{background:#183b43;color:#fff4d9;border-color:#183b43}
