@@ -248,11 +248,23 @@ function App() {
   };
 
   const testSpeaker = async () => {
+    let context;
     try {
-      const audio = new Audio('data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=');
-      if (audioOutput && typeof audio.setSinkId === 'function') await audio.setSinkId(audioOutput);
-      await audio.play();
-      setDeviceMessage('Speaker output test sent.'); 
+      context = new AudioContext(audioOutput && typeof AudioContext.prototype.setSinkId === 'function' ? { sinkId: audioOutput } : undefined);
+      audioContextRef.current?.close();
+      audioContextRef.current = context;
+      await context.resume();
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.type = 'sine';
+      oscillator.frequency.value = 660;
+      gain.gain.setValueAtTime(0.0001, context.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.12, context.currentTime + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + 0.42);
+      oscillator.connect(gain).connect(context.destination);
+      oscillator.start();
+      oscillator.stop(context.currentTime + 0.45);
+      setDeviceMessage('Playing a short tone through the selected output.');
     } catch { setDeviceMessage('Speaker test is unavailable in this browser.'); }
   };
 
