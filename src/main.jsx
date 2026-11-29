@@ -12,6 +12,15 @@ const FILTERS = [
   { name: 'Dream', css: 'brightness(1.1) saturate(.82) hue-rotate(325deg)' }, { name: 'Negative', css: 'invert(1) hue-rotate(180deg)' },
 ];
 const makeCode = () => String(100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000);
+const PEER_OPTIONS = {
+  config: {
+    iceServers: [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:stun.cloudflare.com:3478' }
+    ]
+  }
+};
 const readPrefs = () => { try { return JSON.parse(localStorage.getItem('gather-preferences') || '{}'); } catch { return {}; } };
 
 function App() {
@@ -148,7 +157,7 @@ function App() {
     setStatus('Starting your camera…');
     try {
       const stream = localStream.current || await startMedia();
-      const peer = new Peer(makeCode());
+      const peer = new Peer(makeCode(), PEER_OPTIONS);
       peerRef.current = peer;
       peer.on('open', id => {
         setRoomCode(id); setScreen('call'); setStatus('');
@@ -170,7 +179,7 @@ function App() {
     setStatus('Joining room…');
     try {
       const stream = await startMedia();
-      const peer = new Peer();
+      const peer = new Peer(undefined, PEER_OPTIONS);
       peerRef.current = peer;
       peer.on('call', incoming => {
         incoming.answer(stream);
@@ -373,13 +382,29 @@ function App() {
 }
 
 function RemoteTile({ id, stream, filter, outputDeviceId }) {
-  const ref = useRef(null);
+  const videoRef = useRef(null);
+  const audioRef = useRef(null);
+  const [audioBlocked, setAudioBlocked] = useState(false);
   useEffect(() => {
-    if (!ref.current) return;
-    ref.current.srcObject = stream;
-    if (outputDeviceId && typeof ref.current.setSinkId === 'function') ref.current.setSinkId(outputDeviceId).catch(() => {});
+    if (videoRef.current) {
+      videoRef.current.srcObject = stream;
+      videoRef.current.play().catch(() => {});
+    }
+    if (audioRef.current) {
+      audioRef.current.srcObject = stream;
+      if (outputDeviceId && typeof audioRef.current.setSinkId === 'function') {
+        audioRef.current.setSinkId(outputDeviceId).catch(() => {});
+      }
+      audioRef.current.play().then(() => setAudioBlocked(false)).catch(() => setAudioBlocked(true));
+    }
   }, [stream, outputDeviceId]);
-  return <div className="video-tile remote-tile"><video ref={ref} autoPlay playsInline style={{filter}}/><span className="tile-label">Guest</span><span className="video-corner">✿</span></div>;
+  const enableAudio = () => audioRef.current?.play().then(() => setAudioBlocked(false)).catch(() => setAudioBlocked(true));
+  return <div className="video-tile remote-tile">
+    <video ref={videoRef} autoPlay muted playsInline style={{filter}}/>
+    <audio ref={audioRef} autoPlay/>
+    {audioBlocked && <button className="remote-audio-enable" onClick={enableAudio}>Enable sound</button>}
+    <span className="tile-label">Guest</span><span className="video-corner">✿</span>
+  </div>;
 }
 
 createRoot(document.getElementById('root')).render(<App />);
