@@ -87,15 +87,18 @@ function App() {
       callsRef.current.set(incoming.peer, incoming);
       incoming.on('stream', remote => {
         attachRemote(incoming.peer, remote);
-        // The host relays each guest stream to every other room participant.
-        for (const [id, existing] of remoteStreams.current) {
-          if (id !== incoming.peer && id !== incoming.peer) {
-            try {
-              const relay = peer.call(id, remote, { metadata: { relayed: true } });
-              if (relay) {
-                callsRef.current.set(id + ':' + incoming.peer, relay);
-              }
-            } catch { /* A peer may be leaving while the room changes. */ }
+        // Send this participant's stream to everyone already in the room.
+        for (const [id] of remoteStreams.current) {
+          if (id !== incoming.peer) {
+            const relay = peer.call(id, remote, { metadata: { participantId: incoming.peer } });
+            if (relay) callsRef.current.set(id + ':' + incoming.peer, relay);
+          }
+        }
+        // Send existing participants to the newly joined peer.
+        for (const [id, existingStream] of remoteStreams.current) {
+          if (id !== incoming.peer) {
+            const relay = peer.call(incoming.peer, existingStream, { metadata: { participantId: id } });
+            if (relay) callsRef.current.set(incoming.peer + ':' + id, relay);
           }
         }
       });
@@ -145,6 +148,13 @@ function App() {
       const peer = new Peer();
       peerRef.current = peer;
       isHost.current = false;
+      peer.on('call', incoming => {
+        incoming.answer(stream);
+        incoming.on('stream', remote => {
+          const participantId = incoming.metadata?.participantId || incoming.peer;
+          attachRemote(participantId, remote);
+        });
+      });
       peer.on('open', () => {
         const call = peer.call(clean, stream);
         if (!call) { setStatus('Room not found. Check the code and try again.'); return; }
