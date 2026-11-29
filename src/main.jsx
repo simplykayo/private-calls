@@ -131,7 +131,6 @@ function App() {
 
   const hostIncoming = useCallback((peer, stream) => {
     peer.on('call', incoming => {
-      incoming.answer(stream);
       callsRef.current.set(incoming.peer, incoming);
       incoming.on('stream', remote => {
         attachRemote(incoming.peer, remote);
@@ -149,6 +148,8 @@ function App() {
         }
       });
       incoming.on('close', () => { remoteStreams.current.delete(incoming.peer); setParticipants([...remoteStreams.current.keys()]); });
+      incoming.on('error', () => setStatus('The other camera connection encountered an error. Please rejoin with a new room.'));
+      incoming.answer(stream);
     });
   }, [attachRemote]);
 
@@ -182,8 +183,9 @@ function App() {
       const peer = new Peer(undefined, PEER_OPTIONS);
       peerRef.current = peer;
       peer.on('call', incoming => {
-        incoming.answer(stream);
         incoming.on('stream', remote => attachRemote(incoming.metadata?.participantId || incoming.peer, remote));
+        incoming.on('error', () => setStatus('A participant video connection encountered an error.'));
+        incoming.answer(stream);
       });
       peer.on('open', () => {
         const call = peer.call(clean, stream);
@@ -385,7 +387,20 @@ function RemoteTile({ id, stream, filter, outputDeviceId }) {
   const videoRef = useRef(null);
   const audioRef = useRef(null);
   const [audioBlocked, setAudioBlocked] = useState(false);
+  const [videoReady, setVideoReady] = useState(false);
+  const [videoTrackPresent, setVideoTrackPresent] = useState(stream.getVideoTracks().some(track => track.readyState === 'live'));
   useEffect(() => {
+    const videoTracks = stream.getVideoTracks();
+    setVideoTrackPresent(videoTracks.some(track => track.readyState === 'live'));
+    const handleTrackChange = () => {
+      setVideoTrackPresent(stream.getVideoTracks().some(track => track.readyState === 'live'));
+      videoRef.current?.play().catch(() => {});
+    };
+    videoTracks.forEach(track => {
+      track.addEventListener('unmute', handleTrackChange);
+      track.addEventListener('ended', handleTrackChange);
+    });
+    stream.addEventListener('addtrack', handleTrackChange);
     if (videoRef.current) {
       videoRef.current.srcObject = stream;
       videoRef.current.play().catch(() => {});
@@ -397,11 +412,20 @@ function RemoteTile({ id, stream, filter, outputDeviceId }) {
       }
       audioRef.current.play().then(() => setAudioBlocked(false)).catch(() => setAudioBlocked(true));
     }
+    return () => {
+      videoTracks.forEach(track => {
+        track.removeEventListener('unmute', handleTrackChange);
+        track.removeEventListener('ended', handleTrackChange);
+      });
+      stream.removeEventListener('addtrack', handleTrackChange);
+    };
   }, [stream, outputDeviceId]);
   const enableAudio = () => audioRef.current?.play().then(() => setAudioBlocked(false)).catch(() => setAudioBlocked(true));
   return <div className="video-tile remote-tile">
-    <video ref={videoRef} autoPlay muted playsInline style={{filter}}/>
+    <video ref={videoRef} autoPlay muted playsInline onLoadedData={() => setVideoReady(true)} onPlaying={() => setVideoReady(true)} style={{filter}}/>
     <audio ref={audioRef} autoPlay/>
+    {!videoTrackPresent && <span className="remote-video-state">Waiting for their camera track…</span>}
+    {videoTrackPresent && !videoReady && <span className="remote-video-state">Receiving video…</span>}
     {audioBlocked && <button className="remote-audio-enable" onClick={enableAudio}>Enable sound</button>}
     <span className="tile-label">Guest</span><span className="video-corner">✿</span>
   </div>;
